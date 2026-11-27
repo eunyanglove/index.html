@@ -1,0 +1,1861 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D 로봇 축구 챔피언십 (RoboCup 3D)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts: Noto Sans KR & Orbitron -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #87CEEB;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        .font-sport {
+            font-family: 'Orbitron', 'Noto Sans KR', sans-serif;
+        }
+        #game-canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        /* 글래스모피즘 패널 */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+        }
+        /* 골/이벤트 배너 애니메이션 */
+        @keyframes popScale {
+            0% { transform: scale(0.3); opacity: 0; }
+            60% { transform: scale(1.1); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popScale 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        /* 가상 버튼 스타일 */
+        .control-btn {
+            background: linear-gradient(145deg, rgba(30, 41, 59, 0.85), rgba(15, 23, 42, 0.92));
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            box-shadow: 0 6px 15px rgba(0,0,0,0.4), inset 0 1px 1px rgba(255,255,255,0.3);
+            transition: transform 0.08s ease, background 0.1s ease;
+        }
+        .control-btn:active, .control-btn.pressed {
+            transform: scale(0.92);
+            background: linear-gradient(145deg, #2563eb, #1d4ed8);
+            border-color: #93c5fd;
+        }
+        .shoot-btn {
+            background: linear-gradient(145deg, #ef4444, #b91c1c);
+            border: 2px solid #fca5a5;
+            box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5), inset 0 2px 2px rgba(255,255,255,0.4);
+        }
+        .shoot-btn:active, .shoot-btn.pressed {
+            transform: scale(0.92);
+            background: linear-gradient(145deg, #f97316, #ea580c);
+        }
+        .throw-btn {
+            background: linear-gradient(145deg, #10b981, #047857);
+            border: 2px solid #6ee7b7;
+            box-shadow: 0 6px 20px rgba(16, 185, 129, 0.5), inset 0 2px 2px rgba(255,255,255,0.4);
+        }
+        .throw-btn:active, .throw-btn.pressed {
+            transform: scale(0.92);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D 캔버스 컨테이너 -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- 상단 스코어보드 & 타이머 HUD -->
+    <div id="hud-top" class="fixed top-3 left-1/2 -translate-x-1/2 z-20 w-[95%] max-w-3xl pointer-events-none">
+        <div class="glass-panel rounded-2xl px-4 py-2.5 sm:px-6 sm:py-3 flex items-center justify-between text-white">
+            
+            <!-- 블루 팀 (플레이어) -->
+            <div class="flex items-center space-x-2 sm:space-x-3">
+                <div class="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-blue-400 to-blue-700 flex items-center justify-center shadow-lg border border-blue-300">
+                    <span class="text-lg sm:text-xl">🤖</span>
+                </div>
+                <div>
+                    <div class="text-[11px] sm:text-xs font-bold text-blue-300 tracking-wider">BLUE (나)</div>
+                    <!-- 세트 승리 점 표시 (3선승) -->
+                    <div id="blue-sets" class="flex space-x-1 mt-0.5">
+                        <span class="w-2.5 h-2.5 rounded-full bg-slate-600 border border-slate-400"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-slate-600 border border-slate-400"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-slate-600 border border-slate-400"></span>
+                    </div>
+                </div>
+                <div id="blue-score" class="font-sport text-2xl sm:text-4xl font-black text-blue-400 pl-1 sm:pl-2">0</div>
+            </div>
+
+            <!-- 중앙 경기 정보 (스테이지, 세트, 2분 타이머) -->
+            <div class="flex flex-col items-center px-2">
+                <div class="flex items-center space-x-1.5 mb-0.5">
+                    <span id="stage-badge" class="bg-amber-500 text-slate-950 text-[10px] sm:text-xs font-black px-2 py-0.5 rounded-full uppercase">STAGE 1</span>
+                    <span id="set-badge" class="bg-slate-700 text-slate-200 text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded-full">1세트 / 5판3승</span>
+                </div>
+                <div id="timer-display" class="font-sport text-xl sm:text-3xl font-extrabold tracking-widest text-white">02:00</div>
+                <div id="match-status-sub" class="text-[10px] sm:text-xs text-emerald-300 font-bold">전반전 진행중</div>
+            </div>
+
+            <!-- 레드 팀 (AI) -->
+            <div class="flex items-center space-x-2 sm:space-x-3">
+                <div id="red-score" class="font-sport text-2xl sm:text-4xl font-black text-red-400 pr-1 sm:pr-2">0</div>
+                <div class="text-right">
+                    <div id="ai-team-name" class="text-[11px] sm:text-xs font-bold text-red-300 tracking-wider">RED (AI Lv.1)</div>
+                    <!-- 세트 승리 점 표시 (3선승) -->
+                    <div id="red-sets" class="flex justify-end space-x-1 mt-0.5">
+                        <span class="w-2.5 h-2.5 rounded-full bg-slate-600 border border-slate-400"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-slate-600 border border-slate-400"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-slate-600 border border-slate-400"></span>
+                    </div>
+                </div>
+                <div class="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-red-500 to-red-800 flex items-center justify-center shadow-lg border border-red-300">
+                    <span class="text-lg sm:text-xl">🦾</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 우측 상단 유틸리티 버튼 (카메라 시점 전환, 사운드, 일시정지) -->
+    <div class="fixed top-24 sm:top-4 right-3 z-20 flex flex-col sm:flex-row gap-2">
+        <button id="btn-camera" title="카메라 시점 변경" class="glass-panel hover:bg-slate-800 text-white p-2.5 rounded-xl text-xs font-bold flex items-center justify-center shadow-lg transition cursor-pointer">
+            🎥 <span class="hidden md:inline ml-1">시점</span>
+        </button>
+        <button id="btn-sound" title="효과음 켜기/끄기" class="glass-panel hover:bg-slate-800 text-white p-2.5 rounded-xl text-xs font-bold flex items-center justify-center shadow-lg transition cursor-pointer">
+            🔊
+        </button>
+        <button id="btn-pause" title="일시정지" class="glass-panel hover:bg-slate-800 text-white p-2.5 rounded-xl text-xs font-bold flex items-center justify-center shadow-lg transition cursor-pointer">
+            ⏸️
+        </button>
+    </div>
+
+    <!-- 중앙 대형 알림 배너 (GOAL!, OUT - ENTER로 던지기!, KICK OFF 등) -->
+    <div id="event-banner" class="fixed inset-0 pointer-events-none flex flex-col items-center justify-center z-30 hidden">
+        <div id="event-card" class="glass-panel px-8 py-5 rounded-3xl text-center border-2 border-amber-400 shadow-2xl">
+            <div id="event-title" class="font-sport text-4xl sm:text-6xl font-black text-amber-400 drop-shadow-lg tracking-wider">GOAL!</div>
+            <div id="event-desc" class="text-white text-base sm:text-xl font-bold mt-2">블루 팀 득점!</div>
+            <div id="event-action-hint" class="mt-3 inline-block bg-emerald-500 text-slate-950 font-black px-4 py-1.5 rounded-full text-sm sm:text-base animate-bounce hidden">
+                [ENTER] 키를 눌러 공을 경기장 안으로 던지세요!
+            </div>
+        </div>
+    </div>
+
+    <!-- 슛 파워 게이지 (로봇 하단/화면 하단 표시) -->
+    <div id="power-gauge-container" class="fixed bottom-36 sm:bottom-24 left-1/2 -translate-x-1/2 z-20 w-48 sm:w-64 hidden pointer-events-none">
+        <div class="text-center text-xs font-black text-white drop-shadow mb-1 tracking-wider">⚡ 슛 파워 충전중</div>
+        <div class="w-full h-3.5 bg-slate-900/90 rounded-full p-0.5 border border-white/40 overflow-hidden">
+            <div id="power-gauge-fill" class="h-full w-0 rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-red-500 transition-all duration-75"></div>
+        </div>
+    </div>
+
+    <!-- 하단 컨트롤 가이드 및 가상 게임패드 버튼 -->
+    <div class="fixed bottom-3 left-0 right-0 z-20 px-4 flex items-end justify-between pointer-events-none">
+        
+        <!-- 좌측: 방향키 (모바일 터치 겸용 & 키보드 상태 표시) -->
+        <div class="pointer-events-auto flex flex-col items-center">
+            <div class="grid grid-cols-3 gap-1.5 w-36 h-36 sm:w-40 sm:h-40">
+                <div></div>
+                <button id="vbtn-up" class="control-btn rounded-2xl flex items-center justify-center text-white text-xl font-bold">▲</button>
+                <div></div>
+                <button id="vbtn-left" class="control-btn rounded-2xl flex items-center justify-center text-white text-xl font-bold">◀</button>
+                <div class="rounded-2xl bg-slate-900/40 border border-white/10 flex items-center justify-center text-[10px] text-slate-300 font-bold">이동</div>
+                <button id="vbtn-right" class="control-btn rounded-2xl flex items-center justify-center text-white text-xl font-bold">▶</button>
+                <div></div>
+                <button id="vbtn-down" class="control-btn rounded-2xl flex items-center justify-center text-white text-xl font-bold">▼</button>
+                <div></div>
+            </div>
+            <span class="hidden sm:inline-block mt-1.5 text-[11px] font-bold text-slate-900 bg-white/80 px-2.5 py-0.5 rounded-full shadow">키보드: 방향키(↑↓←→) 이동</span>
+        </div>
+
+        <!-- 중앙: 키보드 단축키 안내 바 (데스크톱 표시) -->
+        <div class="hidden lg:flex glass-panel rounded-2xl px-5 py-2.5 text-white text-xs space-x-5 items-center mb-1">
+            <div class="flex items-center space-x-1.5">
+                <kbd class="px-2 py-1 bg-slate-700 rounded border border-slate-500 font-sport font-bold">↑↓←→</kbd>
+                <span>로봇 이동</span>
+            </div>
+            <div class="flex items-center space-x-1.5">
+                <kbd class="px-2.5 py-1 bg-red-600 rounded border border-red-400 font-sport font-bold">SPACE</kbd>
+                <span>슛 / 태클 (누르면 파워업)</span>
+            </div>
+            <div class="flex items-center space-x-1.5">
+                <kbd class="px-2.5 py-1 bg-emerald-600 rounded border border-emerald-400 font-sport font-bold">ENTER</kbd>
+                <span>아웃 시 공 던지기(드로인)</span>
+            </div>
+        </div>
+
+        <!-- 우측: 액션 버튼 (ENTER 던지기 & SPACEBAR 슛) -->
+        <div class="pointer-events-auto flex flex-col items-end space-y-2.5">
+            <button id="vbtn-enter" class="throw-btn px-4 py-3 sm:px-5 sm:py-3.5 rounded-2xl text-white font-black text-xs sm:text-sm flex items-center space-x-1.5 shadow-xl">
+                <span>🤾 던지기</span>
+                <span class="text-[10px] bg-black/30 px-1.5 py-0.5 rounded font-sport">ENTER</span>
+            </button>
+            <button id="vbtn-space" class="shoot-btn w-24 h-24 sm:w-28 sm:h-28 rounded-full text-white font-black flex flex-col items-center justify-center shadow-2xl">
+                <span class="text-lg sm:text-xl">⚽ 슛!</span>
+                <span class="text-[10px] sm:text-xs bg-black/30 px-2 py-0.5 rounded-full mt-1 font-sport">SPACE</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- 시작 / 스테이지 안내 / 결과 모달 오버레이 -->
+    <div id="modal-overlay" class="fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="glass-panel max-w-lg w-full rounded-3xl p-6 sm:p-8 text-center text-white border-2 border-blue-400/50 shadow-2xl">
+            <div id="modal-badge" class="inline-block bg-gradient-to-r from-blue-500 to-cyan-400 text-slate-950 font-black text-xs sm:text-sm px-4 py-1 rounded-full mb-3 tracking-wider">
+                3D ROBOT SOCCER LEAGUE
+            </div>
+            <h1 id="modal-title" class="text-3xl sm:text-4xl font-black tracking-tight mb-2 text-transparent bg-clip-text bg-gradient-to-r from-white via-blue-100 to-cyan-300">
+                3D 로봇 축구 챔피언십
+            </h1>
+            <p id="modal-subtitle" class="text-slate-300 text-sm sm:text-base mb-6 leading-relaxed">
+                푸른 잔디 위에서 펼치는 입체 로봇 축구 대결!<br>
+                <strong>2분 경기 · 5판 3승제</strong>로 승리하여 다음 스테이지에 도전하세요!
+            </p>
+
+            <!-- 규칙 요약 카드 -->
+            <div id="modal-rules-box" class="bg-slate-900/80 rounded-2xl p-4 mb-6 text-left text-xs sm:text-sm space-y-2 border border-white/10">
+                <div class="flex items-center space-x-2">
+                    <span class="text-blue-400 font-bold">🎮 이동:</span>
+                    <span>키보드 <strong>방향키 (↑ ↓ ← →)</strong>로 로봇 조종 (공과 가장 가까운 로봇 자동 선택)</span>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span class="text-red-400 font-bold">⚡ 슛/골인:</span>
+                    <span><strong>스페이스바 (Spacebar)</strong>를 눌러 강력한 슛 발사!</span>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span class="text-emerald-400 font-bold">🤾 드로인:</span>
+                    <span>공이 라인 밖으로 나가면 <strong>엔터키 (Enter)</strong>를 눌러 경기장 안으로 투척!</span>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span class="text-amber-400 font-bold">🏆 경기 방식:</span>
+                    <span>세트당 <strong>2분</strong> 제한 시간, 먼저 <strong>3세트</strong>를 이기면 다음 스테이지 진출!</span>
+                </div>
+            </div>
+
+            <!-- 세트/스테이지 스코어 요약 (경기 중 모달에서 표시) -->
+            <div id="modal-score-summary" class="hidden bg-slate-900/90 rounded-2xl p-4 mb-6 border border-amber-400/30">
+                <div class="text-xs text-amber-300 font-bold mb-1" id="summary-stage-info">STAGE 1 - 세트 결과</div>
+                <div class="flex justify-center items-center space-x-6 my-2">
+                    <div>
+                        <div class="text-xs text-blue-300 font-bold">BLUE (나)</div>
+                        <div id="summary-blue-score" class="font-sport text-3xl font-black text-blue-400">0</div>
+                    </div>
+                    <div class="text-slate-500 font-black text-xl">VS</div>
+                    <div>
+                        <div class="text-xs text-red-300 font-bold">RED (AI)</div>
+                        <div id="summary-red-score" class="font-sport text-3xl font-black text-red-400">0</div>
+                    </div>
+                </div>
+                <div id="summary-sets-text" class="text-sm font-bold text-emerald-300 mt-1">현재 세트 스코어: 1승 0패</div>
+            </div>
+
+            <button id="modal-action-btn" class="w-full py-4 rounded-2xl bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-black text-lg sm:text-xl shadow-lg shadow-blue-500/30 transition transform active:scale-95 cursor-pointer">
+                ⚽ 스테이지 1 경기 시작!
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 3D 로봇 축구 챔피언십 (RoboCup 3D) - 전체 게임 로직 및 Three.js 엔진
+         * ============================================================================
+         */
+
+        // --- 1. 사운드 합성기 (Web Audio API: 외부 오디오 파일 없이 효과음 생성) ---
+        class SoundManager {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+            }
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) this.ctx = new AudioCtx();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+            toggle() {
+                this.enabled = !this.enabled;
+                return this.enabled;
+            }
+            // 주심 휘슬 소리
+            playWhistle(long = false) {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const duration = long ? 0.85 : 0.35;
+
+                const osc = this.ctx.createOscillator();
+                const lfo = this.ctx.createOscillator();
+                const lfoGain = this.ctx.createGain();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(2850, now);
+                osc.frequency.linearRampToValueAtTime(3100, now + 0.08);
+                osc.frequency.setValueAtTime(2950, now + duration);
+
+                // 완두콩 떨림 효과 (트릴)
+                lfo.frequency.value = 38;
+                lfoGain.gain.value = 140;
+                lfo.connect(lfoGain);
+                lfoGain.connect(osc.frequency);
+
+                gain.gain.setValueAtTime(0.01, now);
+                gain.gain.linearRampToValueAtTime(0.22, now + 0.04);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                osc.start(now);
+                lfo.start(now);
+                osc.stop(now + duration);
+                lfo.stop(now + duration);
+            }
+            // 공 차는 소리 (묵직한 타격음)
+            playKick(power = 1.0) {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(160 + power * 60, now);
+                osc.frequency.exponentialRampToValueAtTime(38, now + 0.16);
+
+                gain.gain.setValueAtTime(Math.min(0.4, 0.18 + power * 0.15), now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.18);
+            }
+            // 골대/벽 충돌 금속음
+            playPostHit() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(520, now);
+                osc.frequency.exponentialRampToValueAtTime(190, now + 0.25);
+
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.25);
+            }
+            // 득점 팡파르 & 환호
+            playGoal() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+                notes.forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+                    gain.gain.setValueAtTime(0.14, now + idx * 0.11);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.45);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + idx * 0.11);
+                    osc.stop(now + idx * 0.11 + 0.45);
+                });
+            }
+            // 드로인 / 아웃 휘슬
+            playOut() {
+                this.playWhistle(false);
+            }
+        }
+
+        const sound = new SoundManager();
+
+        // --- 2. 게임 상수 및 상태 정의 ---
+        const FIELD_WIDTH = 90;   // X축 길이 (-45 ~ +45, 좌우 골대 방향)
+        const FIELD_DEPTH = 56;   // Z축 너비 (-28 ~ +28, 상하 터치라인)
+        const GOAL_WIDTH = 14;    // 골대 폭 (Z축 -7 ~ +7)
+        const GOAL_HEIGHT = 6.5;  // 골대 높이
+        const GOAL_DEPTH = 4.5;   // 골대 깊이
+        const BALL_RADIUS = 1.05;
+        const SET_DURATION = 120; // 한 세트당 2분 (120초)
+        const SETS_TO_WIN = 3;    // 5판 3승제 (3세트 선승)
+
+        const STATE = {
+            MENU: 'MENU',
+            PLAYING: 'PLAYING',
+            OUT_OF_BOUNDS: 'OUT_OF_BOUNDS', // 공이 나가서 Enter키 입력 대기 중
+            GOAL_CELEBRATION: 'GOAL_CELEBRATION',
+            SET_OVER: 'SET_OVER',
+            STAGE_CLEAR: 'STAGE_CLEAR',
+            GAME_OVER: 'GAME_OVER',
+            PAUSED: 'PAUSED'
+        };
+
+        const gameState = {
+            current: STATE.MENU,
+            prevBeforePause: STATE.PLAYING,
+            stage: 1,
+            setNumber: 1,
+            blueSets: 0,
+            redSets: 0,
+            blueScore: 0,
+            redScore: 0,
+            timeRemaining: SET_DURATION,
+            isSuddenDeath: false,
+            cameraMode: 0, // 0: 다이나믹 방송 뷰, 1: 플레이어 로봇 추적 뷰, 2: 탑다운 전술 뷰
+            shootCharge: 0,
+            isChargingShoot: false,
+            outInfo: null, // { type: 'THROW_IN' | 'GOAL_KICK' | 'CORNER', team: 'BLUE' | 'RED', pos: THREE.Vector3, thrower: Robot }
+            aiThrowTimer: 0
+        };
+
+        // 입력 상태
+        const keys = {
+            ArrowUp: false,
+            ArrowDown: false,
+            ArrowLeft: false,
+            ArrowRight: false,
+            Space: false
+        };
+
+        // --- 3. Three.js 씬, 카메라, 렌더러 초기화 ---
+        const canvas = document.getElementById('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        const scene = new THREE.Scene();
+        // 밝고 상쾌한 하늘색 배경 및 은은한 대기 원근감
+        scene.background = new THREE.Color(0x7dd3fc);
+        scene.fog = new THREE.FogExp2(0xbae6fd, 0.0032);
+
+        const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 450);
+        camera.position.set(0, 56, 68);
+        camera.lookAt(0, 0, 0);
+
+        // 조명 설정 (화창한 낮 경기장 분위기)
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+        scene.add(ambientLight);
+
+        const sunLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
+        sunLight.position.set(35, 75, 45);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 2048;
+        sunLight.shadow.mapSize.height = 2048;
+        sunLight.shadow.camera.near = 10;
+        sunLight.shadow.camera.far = 200;
+        const d = 65;
+        sunLight.shadow.camera.left = -d;
+        sunLight.shadow.camera.right = d;
+        sunLight.shadow.camera.top = d;
+        sunLight.shadow.camera.bottom = -d;
+        sunLight.shadow.bias = -0.0005;
+        scene.add(sunLight);
+
+        // --- 4. 3D 경기장(초록 잔디, 라인, 골대, 경기장 펜스, 구름) 구축 ---
+        const goalNets = []; // 골망 흔들림 애니메이션용
+
+        function createStadium() {
+            const stadiumGroup = new THREE.Group();
+
+            // 1) 잔디 텍스처 동적 생성 (초록색 줄무늬 잔디 + 흰색 경기장 라인)
+            const grassCanvas = document.createElement('canvas');
+            grassCanvas.width = 2048;
+            grassCanvas.height = 1280;
+            const ctx = grassCanvas.getContext('2d');
+
+            // 잔디 줄무늬 (짙은 초록 & 밝은 초록 교차)
+            const stripes = 16;
+            const stripeW = grassCanvas.width / stripes;
+            for (let i = 0; i < stripes; i++) {
+                ctx.fillStyle = i % 2 === 0 ? '#22c55e' : '#16a34a';
+                ctx.fillRect(i * stripeW, 0, stripeW, grassCanvas.height);
+            }
+
+            // 잔디 미세 노이즈 질감 추가
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+            for (let i = 0; i < 6000; i++) {
+                ctx.fillRect(Math.random() * grassCanvas.width, Math.random() * grassCanvas.height, 4, 4);
+            }
+
+            // 경기장 외곽 여백 비율 계산
+            const padX = 120;
+            const padY = 100;
+            const pitchW = grassCanvas.width - padX * 2;
+            const pitchH = grassCanvas.height - padY * 2;
+
+            // 흰색 라인 그리기
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+            ctx.lineWidth = 10;
+
+            // 터치라인 & 골라인 외곽선
+            ctx.strokeRect(padX, padY, pitchW, pitchH);
+
+            // 하프라인
+            ctx.beginPath();
+            ctx.moveTo(grassCanvas.width / 2, padY);
+            ctx.lineTo(grassCanvas.width / 2, padY + pitchH);
+            ctx.stroke();
+
+            // 센터 서클 & 센터 스팟
+            ctx.beginPath();
+            ctx.arc(grassCanvas.width / 2, grassCanvas.height / 2, 160, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(grassCanvas.width / 2, grassCanvas.height / 2, 14, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 좌우 페널티 박스 & 골 에어리어
+            const penW = 240;
+            const penH = 540;
+            ctx.strokeRect(padX, (grassCanvas.height - penH) / 2, penW, penH);
+            ctx.strokeRect(padX + pitchW - penW, (grassCanvas.height - penH) / 2, penW, penH);
+
+            const goalBoxW = 90;
+            const goalBoxH = 280;
+            ctx.strokeRect(padX, (grassCanvas.height - goalBoxH) / 2, goalBoxW, goalBoxH);
+            ctx.strokeRect(padX + pitchW - goalBoxW, (grassCanvas.height - goalBoxH) / 2, goalBoxW, goalBoxH);
+
+            // 코너 아크
+            const cornerR = 35;
+            [[padX, padY, 0, Math.PI / 2],
+             [padX + pitchW, padY, Math.PI / 2, Math.PI],
+             [padX + pitchW, padY + pitchH, Math.PI, Math.PI * 1.5],
+             [padX, padY + pitchH, Math.PI * 1.5, Math.PI * 2]].forEach(([cx, cy, s, e]) => {
+                ctx.beginPath();
+                ctx.arc(cx, cy, cornerR, s, e);
+                ctx.stroke();
+            });
+
+            const grassTex = new THREE.CanvasTexture(grassCanvas);
+            grassTex.anisotropy = 8;
+
+            // 캔버스 비율에 맞춘 전체 잔디 평면 크기
+            const totalW = FIELD_WIDTH * (grassCanvas.width / pitchW);
+            const totalD = FIELD_DEPTH * (grassCanvas.height / pitchH);
+
+            const fieldGeo = new THREE.BoxGeometry(totalW, 1.5, totalD);
+            const fieldMat = new THREE.MeshStandardMaterial({
+                map: grassTex,
+                roughness: 0.78,
+                metalness: 0.05
+            });
+            const fieldMesh = new THREE.Mesh(fieldGeo, fieldMat);
+            fieldMesh.position.y = -0.75;
+            fieldMesh.receiveShadow = true;
+            stadiumGroup.add(fieldMesh);
+
+            // 2) 경기장 외곽 광고판 / 낮은 트랙 테두리
+            const borderMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
+            const adMatBlue = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 });
+            const adMatEmerald = new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.4 });
+
+            const outerW = totalW + 4;
+            const outerD = totalD + 4;
+
+            // 상하 광고 보드
+            [-outerD / 2, outerD / 2].forEach((zPos, idx) => {
+                const board = new THREE.Mesh(new THREE.BoxGeometry(outerW, 2.2, 1.2), idx === 0 ? adMatBlue : adMatEmerald);
+                board.position.set(0, 1.1, zPos);
+                board.castShadow = true;
+                board.receiveShadow = true;
+                stadiumGroup.add(board);
+            });
+
+            // 좌우 광고 보드
+            [-outerW / 2, outerW / 2].forEach((xPos) => {
+                const board = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.2, outerD), borderMat);
+                board.position.set(xPos, 1.1, 0);
+                board.castShadow = true;
+                board.receiveShadow = true;
+                stadiumGroup.add(board);
+            });
+
+            // 3) 입체 관중석 스탠드 (경기장 뒤편 배경 입체감)
+            const standMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
+            for (let step = 0; step < 4; step++) {
+                const stand = new THREE.Mesh(
+                    new THREE.BoxGeometry(outerW + 10, 2.5, 3.5),
+                    standMat
+                );
+                stand.position.set(0, 1.2 + step * 2.2, -outerD / 2 - 4 - step * 3.2);
+                stand.receiveShadow = true;
+                stadiumGroup.add(stand);
+            }
+
+            // 4) 좌우 3D 골대 및 그물 생성 함수
+            function buildGoal(side) { // side: -1 (왼쪽 블루 진영), +1 (오른쪽 레드 진영)
+                const goalGroup = new THREE.Group();
+                const xLine = side * (FIELD_WIDTH / 2);
+                const postMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.4, roughness: 0.2 });
+                const postRadius = 0.32;
+
+                // 좌우 포스트
+                [-GOAL_WIDTH / 2, GOAL_WIDTH / 2].forEach(zOffset => {
+                    const post = new THREE.Mesh(new THREE.CylinderGeometry(postRadius, postRadius, GOAL_HEIGHT, 16), postMat);
+                    post.position.set(xLine, GOAL_HEIGHT / 2, zOffset);
+                    post.castShadow = true;
+                    goalGroup.add(post);
+
+                    // 뒤쪽 지지대
+                    const backPost = new THREE.Mesh(new THREE.CylinderGeometry(postRadius * 0.7, postRadius * 0.7, GOAL_HEIGHT, 12), postMat);
+                    backPost.position.set(xLine + side * GOAL_DEPTH, GOAL_HEIGHT / 2, zOffset);
+                    goalGroup.add(backPost);
+
+                    // 상단 측면 바
+                    const sideBar = new THREE.Mesh(new THREE.CylinderGeometry(postRadius * 0.7, postRadius * 0.7, GOAL_DEPTH, 12), postMat);
+                    sideBar.rotation.z = Math.PI / 2;
+                    sideBar.position.set(xLine + side * (GOAL_DEPTH / 2), GOAL_HEIGHT, zOffset);
+                    goalGroup.add(sideBar);
+                });
+
+                // 크로스바
+                const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(postRadius, postRadius, GOAL_WIDTH + postRadius * 2, 16), postMat);
+                crossbar.rotation.x = Math.PI / 2;
+                crossbar.position.set(xLine, GOAL_HEIGHT, 0);
+                crossbar.castShadow = true;
+                goalGroup.add(crossbar);
+
+                // 뒤쪽 크로스바
+                const backCrossbar = new THREE.Mesh(new THREE.CylinderGeometry(postRadius * 0.7, postRadius * 0.7, GOAL_WIDTH, 12), postMat);
+                backCrossbar.rotation.x = Math.PI / 2;
+                backCrossbar.position.set(xLine + side * GOAL_DEPTH, GOAL_HEIGHT, 0);
+                goalGroup.add(backCrossbar);
+
+                // 반투명 메쉬 골망 (그물)
+                const netMat = new THREE.MeshStandardMaterial({
+                    color: 0xf8fafc,
+                    wireframe: true,
+                    transparent: true,
+                    opacity: 0.45
+                });
+                const netBox = new THREE.Mesh(new THREE.BoxGeometry(GOAL_DEPTH, GOAL_HEIGHT, GOAL_WIDTH, 6, 6, 12), netMat);
+                netBox.position.set(xLine + side * (GOAL_DEPTH / 2), GOAL_HEIGHT / 2, 0);
+                goalGroup.add(netBox);
+                goalNets.push({ mesh: netBox, baseX: xLine + side * (GOAL_DEPTH / 2), shake: 0 });
+
+                stadiumGroup.add(goalGroup);
+            }
+
+            buildGoal(-1); // 왼쪽 블루 골대
+            buildGoal(1);  // 오른쪽 레드 골대
+
+            // 5) 하늘의 뭉게구름 장식
+            const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true });
+            for (let i = 0; i < 12; i++) {
+                const cloud = new THREE.Group();
+                const puffs = 3 + Math.floor(Math.random() * 3);
+                for (let p = 0; p < puffs; p++) {
+                    const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(3 + Math.random() * 2.5, 1), cloudMat);
+                    puff.position.set((p - 1.5) * 3.2, Math.random() * 1.5, (Math.random() - 0.5) * 2.5);
+                    cloud.add(puff);
+                }
+                cloud.position.set(
+                    (Math.random() - 0.5) * 220,
+                    38 + Math.random() * 18,
+                    -60 - Math.random() * 60
+                );
+                stadiumGroup.add(cloud);
+            }
+
+            scene.add(stadiumGroup);
+        }
+
+        createStadium();
+
+        // --- 5. 입체 축구공 & 그림자 생성 ---
+        function createSoccerBall() {
+            // 오각형/육각형 패턴 텍스처 캔버스
+            const bCanvas = document.createElement('canvas');
+            bCanvas.width = 512;
+            bCanvas.height = 256;
+            const bCtx = bCanvas.getContext('2d');
+            bCtx.fillStyle = '#ffffff';
+            bCtx.fillRect(0, 0, 512, 256);
+
+            bCtx.fillStyle = '#0f172a';
+            for (let x = 0; x < 512; x += 64) {
+                for (let y = 0; y < 256; y += 64) {
+                    if ((x + y) % 128 === 0) {
+                        bCtx.beginPath();
+                        bCtx.arc(x + 32, y + 32, 16, 0, Math.PI * 2);
+                        bCtx.fill();
+                    }
+                }
+            }
+            const ballTex = new THREE.CanvasTexture(bCanvas);
+            const geo = new THREE.SphereGeometry(BALL_RADIUS, 24, 24);
+            const mat = new THREE.MeshStandardMaterial({ map: ballTex, roughness: 0.35, metalness: 0.1 });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.castShadow = true;
+            mesh.position.set(0, BALL_RADIUS, 0);
+            scene.add(mesh);
+
+            // 공 위치 가시성을 높여주는 바닥 타겟 링
+            const ringGeo = new THREE.RingGeometry(BALL_RADIUS * 0.9, BALL_RADIUS * 1.35, 24);
+            const ringMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.7 });
+            const shadowRing = new THREE.Mesh(ringGeo, ringMat);
+            shadowRing.rotation.x = -Math.PI / 2;
+            shadowRing.position.y = 0.04;
+            scene.add(shadowRing);
+
+            return {
+                mesh,
+                shadowRing,
+                pos: new THREE.Vector3(0, BALL_RADIUS, 0),
+                vel: new THREE.Vector3(0, 0, 0),
+                lastTouchTeam: 'BLUE',
+                heldBy: null // 드로인 시 로봇 머리 위에 들려있는 상태
+            };
+        }
+
+        const ball = createSoccerBall();
+
+        // --- 6. 3D 로봇 아바타 클래스 (머리, 바이저, 안테나, 몸통, 팔, 다리 입체 모델) ---
+        class RobotPlayer {
+            constructor(team, role, homePos, index) {
+                this.team = team; // 'BLUE' or 'RED'
+                this.role = role; // 'GK', 'DEF', 'FWD'
+                this.homePos = homePos.clone();
+                this.index = index;
+                this.pos = homePos.clone();
+                this.vel = new THREE.Vector3(0, 0, 0);
+                this.radius = 1.45;
+                this.rotationY = team === 'BLUE' ? Math.PI / 2 : -Math.PI / 2;
+                this.animPhase = Math.random() * Math.PI * 2;
+                this.kickAnimTimer = 0;
+                this.throwAnimTimer = 0;
+
+                this.mesh = this.buildRobotMesh();
+                this.mesh.position.copy(this.pos);
+                scene.add(this.mesh);
+            }
+
+            buildRobotMesh() {
+                const group = new THREE.Group();
+                const isBlue = this.team === 'BLUE';
+
+                // 팀 메인 메탈릭 컬러 & 포인트 컬러
+                const primaryColor = isBlue ? 0x2563eb : 0xdc2626;
+                const secondaryColor = isBlue ? 0x93c5fd : 0xfca5a5;
+                const visorColor = isBlue ? 0x38bdf8 : 0xfacc15;
+                const darkJoint = 0x1e293b;
+
+                const bodyMat = new THREE.MeshStandardMaterial({ color: primaryColor, metalness: 0.55, roughness: 0.28 });
+                const armorMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.4, roughness: 0.35 });
+                const jointMat = new THREE.MeshStandardMaterial({ color: darkJoint, metalness: 0.6, roughness: 0.4 });
+                const visorMat = new THREE.MeshStandardMaterial({
+                    color: visorColor,
+                    emissive: visorColor,
+                    emissiveIntensity: 0.7,
+                    roughness: 0.1
+                });
+
+                // 1) 몸통 (로봇 흉부 장갑 + 등번호 코어)
+                const torso = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.9, 1.25), bodyMat);
+                torso.position.y = 2.25;
+                torso.castShadow = true;
+                group.add(torso);
+
+                // 가슴 아크 코어 장식
+                const chestCore = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.15, 16), visorMat);
+                chestCore.rotation.x = Math.PI / 2;
+                chestCore.position.set(0, 2.4, 0.62);
+                group.add(chestCore);
+
+                // 2) 로봇 머리 + 고글 바이저 + 안테나
+                this.headGroup = new THREE.Group();
+                this.headGroup.position.set(0, 3.65, 0);
+
+                const headBox = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.05, 1.15), armorMat);
+                headBox.castShadow = true;
+                this.headGroup.add(headBox);
+
+                // 발광 LED 고글 눈
+                const visor = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.32, 0.15), visorMat);
+                visor.position.set(0, 0.05, 0.55);
+                this.headGroup.add(visor);
+
+                // 귀 볼트 장식
+                [-0.68, 0.68].forEach(xEar => {
+                    const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 12), bodyMat);
+                    ear.rotation.z = Math.PI / 2;
+                    ear.position.set(xEar, 0, 0);
+                    this.headGroup.add(ear);
+                });
+
+                // 머리 위 통신 안테나
+                const antennaRod = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.65, 8), jointMat);
+                antennaRod.position.set(0, 0.75, 0);
+                this.headGroup.add(antennaRod);
+
+                const antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 12), visorMat);
+                antennaTip.position.set(0, 1.1, 0);
+                this.headGroup.add(antennaTip);
+
+                group.add(this.headGroup);
+
+                // 3) 로봇 팔 (좌/우 어깨 관절 피벗)
+                this.leftArm = new THREE.Group();
+                this.leftArm.position.set(-1.12, 2.95, 0);
+                const lShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), jointMat);
+                const lArmMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.35, 0.42), armorMat);
+                lArmMesh.position.y = -0.65;
+                lArmMesh.castShadow = true;
+                this.leftArm.add(lShoulder, lArmMesh);
+                group.add(this.leftArm);
+
+                this.rightArm = new THREE.Group();
+                this.rightArm.position.set(1.12, 2.95, 0);
+                const rShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), jointMat);
+                const rArmMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.35, 0.42), armorMat);
+                rArmMesh.position.y = -0.65;
+                rArmMesh.castShadow = true;
+                this.rightArm.add(rShoulder, rArmMesh);
+                group.add(this.rightArm);
+
+                // 4) 로봇 다리 및 축구화 부츠 (좌/우 고관절 피벗)
+                this.leftLeg = new THREE.Group();
+                this.leftLeg.position.set(-0.48, 1.3, 0);
+                const lLegMesh = new THREE.Mesh(new THREE.BoxGeometry(0.48, 1.1, 0.5), jointMat);
+                lLegMesh.position.y = -0.5;
+                const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.35, 0.85), bodyMat);
+                lBoot.position.set(0, -1.12, 0.14);
+                lBoot.castShadow = true;
+                this.leftLeg.add(lLegMesh, lBoot);
+                group.add(this.leftLeg);
+
+                this.rightLeg = new THREE.Group();
+                this.rightLeg.position.set(0.48, 1.3, 0);
+                const rLegMesh = new THREE.Mesh(new THREE.BoxGeometry(0.48, 1.1, 0.5), jointMat);
+                rLegMesh.position.y = -0.5;
+                const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.35, 0.85), bodyMat);
+                rBoot.position.set(0, -1.12, 0.14);
+                rBoot.castShadow = true;
+                this.rightLeg.add(rLegMesh, rBoot);
+                group.add(this.rightLeg);
+
+                // 5) 플레이어 제어 표시 링 (블루 팀 전용)
+                if (isBlue) {
+                    const selGeo = new THREE.RingGeometry(1.55, 1.95, 32);
+                    const selMat = new THREE.MeshBasicMaterial({
+                        color: 0xfacc15,
+                        side: THREE.DoubleSide,
+                        transparent: true,
+                        opacity: 0.9
+                    });
+                    this.selectorRing = new THREE.Mesh(selGeo, selMat);
+                    this.selectorRing.rotation.x = -Math.PI / 2;
+                    this.selectorRing.position.y = 0.06;
+                    this.selectorRing.visible = false;
+                    group.add(this.selectorRing);
+                }
+
+                return group;
+            }
+
+            // 로봇 관절 애니메이션 (달리기, 슛, 드로인)
+            updateAnimation(dt) {
+                const speed = this.vel.length();
+                if (speed > 0.3) {
+                    this.animPhase += dt * speed * 0.85;
+                    const swing = Math.sin(this.animPhase) * 0.65;
+                    this.leftLeg.rotation.x = swing;
+                    this.rightLeg.rotation.x = -swing;
+                    this.leftArm.rotation.x = -swing * 0.7;
+                    this.rightArm.rotation.x = swing * 0.7;
+                    this.mesh.position.y = Math.abs(Math.cos(this.animPhase)) * 0.16;
+                } else {
+                    // 정지 시 부드럽게 원위치
+                    this.leftLeg.rotation.x *= 0.85;
+                    this.rightLeg.rotation.x *= 0.85;
+                    this.leftArm.rotation.x *= 0.85;
+                    this.rightArm.rotation.x *= 0.85;
+                    this.mesh.position.y *= 0.85;
+                }
+
+                // 슛 발차기 모션
+                if (this.kickAnimTimer > 0) {
+                    this.kickAnimTimer -= dt;
+                    this.rightLeg.rotation.x = -1.25;
+                }
+
+                // 드로인 준비 모션 (양팔 위로 들어 공을 잡은 자세)
+                if (ball.heldBy === this) {
+                    this.leftArm.rotation.x = -Math.PI * 0.88;
+                    this.rightArm.rotation.x = -Math.PI * 0.88;
+                } else if (this.throwAnimTimer > 0) {
+                    this.throwAnimTimer -= dt;
+                    this.leftArm.rotation.x = -Math.PI * 0.35;
+                    this.rightArm.rotation.x = -Math.PI * 0.35;
+                }
+
+                this.mesh.position.x = this.pos.x;
+                this.mesh.position.z = this.pos.z;
+                this.mesh.rotation.y = this.rotationY;
+            }
+        }
+
+        // --- 7. 팀 로스터 구성 (각 팀 4대: 골키퍼 1, 수비수 1, 공격수 2) ---
+        const robots = [];
+        let controlledRobot = null;
+
+        function initTeams() {
+            // 기존 로봇 제거
+            robots.forEach(r => scene.remove(r.mesh));
+            robots.length = 0;
+
+            // 블루 팀 (왼쪽 진영 -> 오른쪽 골대로 공격)
+            robots.push(new RobotPlayer('BLUE', 'GK', new THREE.Vector3(-41, 0, 0), 0));
+            robots.push(new RobotPlayer('BLUE', 'DEF', new THREE.Vector3(-24, 0, 0), 1));
+            robots.push(new RobotPlayer('BLUE', 'FWD', new THREE.Vector3(-10, 0, -11), 2));
+            robots.push(new RobotPlayer('BLUE', 'FWD', new THREE.Vector3(-8, 0, 11), 3));
+
+            // 레드 팀 (오른쪽 진영 -> 왼쪽 골대로 공격)
+            robots.push(new RobotPlayer('RED', 'GK', new THREE.Vector3(41, 0, 0), 4));
+            robots.push(new RobotPlayer('RED', 'DEF', new THREE.Vector3(24, 0, 0), 5));
+            robots.push(new RobotPlayer('RED', 'FWD', new THREE.Vector3(10, 0, -11), 6));
+            robots.push(new RobotPlayer('RED', 'FWD', new THREE.Vector3(8, 0, 11), 7));
+
+            controlledRobot = robots[3]; // 전방 공격수 기본 제어
+            updateSelectorRings();
+        }
+
+        function updateSelectorRings() {
+            robots.forEach(r => {
+                if (r.team === 'BLUE' && r.selectorRing) {
+                    r.selectorRing.visible = (r === controlledRobot);
+                }
+            });
+        }
+
+        // 공과 가장 가까운 아군 필드 플레이어로 자동 전환 (조작 편의성 극대화)
+        function autoSelectClosestBlueRobot() {
+            let best = null;
+            let minDist = Infinity;
+            for (const r of robots) {
+                if (r.team !== 'BLUE' || r.role === 'GK') continue;
+                const d = r.pos.distanceTo(ball.pos);
+                // 현재 조종 중인 로봇에게 약간의 가중치(히스테리시스)를 주어 잦은 깜빡임 방지
+                const effectiveDist = (r === controlledRobot) ? d * 0.78 : d;
+                if (effectiveDist < minDist) {
+                    minDist = effectiveDist;
+                    best = r;
+                }
+            }
+            if (best && best !== controlledRobot) {
+                controlledRobot = best;
+                updateSelectorRings();
+            }
+        }
+
+        // --- 8. 경기 리셋 및 킥오프 / 아웃(드로인) 처리 ---
+        function resetPositionsForKickoff(kickoffTeam = 'BLUE') {
+            ball.vel.set(0, 0, 0);
+            ball.heldBy = null;
+            ball.pos.set(0, BALL_RADIUS, 0);
+            ball.mesh.position.copy(ball.pos);
+
+            robots.forEach(r => {
+                r.pos.copy(r.homePos);
+                r.vel.set(0, 0, 0);
+                r.rotationY = r.team === 'BLUE' ? Math.PI / 2 : -Math.PI / 2;
+                r.updateAnimation(0);
+            });
+
+            // 킥오프 팀 공격수 한 명을 센터 스팟 근처에 배치
+            if (kickoffTeam === 'BLUE') {
+                robots[3].pos.set(-2.5, 0, 0);
+                controlledRobot = robots[3];
+            } else {
+                robots[7].pos.set(2.5, 0, 0);
+                controlledRobot = robots[3];
+            }
+            updateSelectorRings();
+        }
+
+        // 공이 경기장 밖으로 나갔을 때 처리 (Enter키 입력으로 투척)
+        function handleBallOutOfBounds() {
+            if (gameState.current !== STATE.PLAYING) return;
+
+            const halfW = FIELD_WIDTH / 2;
+            const halfD = FIELD_DEPTH / 2;
+
+            let outType = null;
+            let outPos = ball.pos.clone();
+
+            // 1) 상하 터치라인 아웃 -> 드로인 (Throw-in)
+            if (Math.abs(ball.pos.z) > halfD + BALL_RADIUS * 0.5) {
+                outType = 'THROW_IN';
+                outPos.z = Math.sign(ball.pos.z) * (halfD + 0.8);
+                outPos.x = THREE.MathUtils.clamp(ball.pos.x, -halfW + 2, halfW - 2);
+            }
+            // 2) 좌우 골라인 아웃 (골대 안쪽 제외) -> 골킥 / 코너킥 투척
+            else if (Math.abs(ball.pos.x) > halfW + BALL_RADIUS * 0.5 && Math.abs(ball.pos.z) > GOAL_WIDTH / 2) {
+                outType = ball.pos.x < 0 ? 'LEFT_LINE_OUT' : 'RIGHT_LINE_OUT';
+                outPos.x = Math.sign(ball.pos.x) * (halfW - 1.5);
+                outPos.z = Math.sign(ball.pos.z) * (halfD - 3.5);
+            }
+
+            if (!outType) return;
+
+            sound.playOut();
+            gameState.current = STATE.OUT_OF_BOUNDS;
+            ball.vel.set(0, 0, 0);
+
+            // 마지막으로 터치한 팀의 상대 팀이 던지기 권한 획득
+            const throwTeam = (ball.lastTouchTeam === 'BLUE') ? 'RED' : 'BLUE';
+
+            // 던질 로봇 선택 (해당 팀 필드 플레이어 중 가장 가까운 로봇)
+            let thrower = null;
+            let bestDist = Infinity;
+            for (const r of robots) {
+                if (r.team === throwTeam && r.role !== 'GK') {
+                    const d = r.pos.distanceTo(outPos);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        thrower = r;
+                    }
+                }
+            }
+            if (!thrower) thrower = throwTeam === 'BLUE' ? robots[3] : robots[7];
+
+            // 던질 로봇을 아웃 지점으로 이동시키고 공을 머리 위에 들게 함
+            thrower.pos.set(outPos.x, 0, outPos.z);
+            thrower.vel.set(0, 0, 0);
+            // 경기장 중앙을 바라보도록 회전
+            const toCenter = new THREE.Vector3(0 - outPos.x, 0, 0 - outPos.z);
+            thrower.rotationY = Math.atan2(toCenter.x, toCenter.z);
+
+            ball.heldBy = thrower;
+            ball.pos.set(thrower.pos.x, 4.9, thrower.pos.z);
+
+            if (throwTeam === 'BLUE') {
+                controlledRobot = thrower;
+                updateSelectorRings();
+            } else {
+                // AI 팀이 던질 차례일 때도 플레이어가 Enter를 누르거나 1.8초 후 자동 투척
+                gameState.aiThrowTimer = 1.8;
+            }
+
+            gameState.outInfo = {
+                type: outType,
+                team: throwTeam,
+                pos: outPos,
+                thrower
+            };
+
+            showBanner(
+                'OUT OF BOUNDS!',
+                throwTeam === 'BLUE' ? '블루 팀 공격권! 경기장 안으로 공을 던지세요!' : '레드 팀 드로인 준비! (ENTER로 즉시 진행)',
+                true
+            );
+        }
+
+        // Enter 키(또는 던지기 버튼)로 공을 경기장 안으로 던져 경기 재개
+        function executeThrowIn() {
+            if (gameState.current !== STATE.OUT_OF_BOUNDS || !gameState.outInfo) return;
+
+            const { thrower, team } = gameState.outInfo;
+            ball.heldBy = null;
+            thrower.throwAnimTimer = 0.4;
+
+            // 던지는 로봇이 바라보는 방향(경기장 안쪽)으로 포물선 투척
+            const dirX = Math.sin(thrower.rotationY);
+            const dirZ = Math.cos(thrower.rotationY);
+
+            ball.pos.set(
+                thrower.pos.x + dirX * 1.8,
+                3.6,
+                thrower.pos.z + dirZ * 1.8
+            );
+
+            const throwSpeed = 24 + Math.random() * 6;
+            ball.vel.set(dirX * throwSpeed, 6.5, dirZ * throwSpeed);
+            ball.lastTouchTeam = team;
+
+            sound.playKick(0.8);
+            hideBanner();
+            gameState.outInfo = null;
+            gameState.current = STATE.PLAYING;
+        }
+
+        // --- 9. 득점 판정 및 5판 3승제 / 스테이지 진행 관리 ---
+        function checkGoalScored() {
+            if (gameState.current !== STATE.PLAYING) return;
+
+            const halfW = FIELD_WIDTH / 2;
+            const inGoalZ = Math.abs(ball.pos.z) < (GOAL_WIDTH / 2 - BALL_RADIUS * 0.4);
+            const inGoalY = ball.pos.y < GOAL_HEIGHT;
+
+            if (inGoalZ && inGoalY) {
+                // 오른쪽 골대(+halfW) 진입 -> 블루 팀 득점!
+                if (ball.pos.x > halfW + BALL_RADIUS * 0.5) {
+                    onGoal('BLUE');
+                }
+                // 왼쪽 골대(-halfW) 진입 -> 레드 팀 득점!
+                else if (ball.pos.x < -halfW - BALL_RADIUS * 0.5) {
+                    onGoal('RED');
+                }
+            }
+        }
+
+        function onGoal(scoringTeam) {
+            gameState.current = STATE.GOAL_CELEBRATION;
+            sound.playGoal();
+
+            if (scoringTeam === 'BLUE') {
+                gameState.blueScore++;
+                goalNets[1].shake = 1.0; // 오른쪽 골망 흔들림
+                showBanner('GOAL!! ⚽', '블루 팀 멋진 골인입니다!', false);
+            } else {
+                gameState.redScore++;
+                goalNets[0].shake = 1.0; // 왼쪽 골망 흔들림
+                showBanner('GOAL! 🤖', '레드 팀이 득점했습니다!', false);
+            }
+
+            updateHUD();
+
+            // 연장 골든골 상태였다면 즉시 세트 종료
+            if (gameState.isSuddenDeath) {
+                setTimeout(() => {
+                    hideBanner();
+                    finishCurrentSet();
+                }, 2000);
+                return;
+            }
+
+            // 2.2초 후 실점한 팀 킥오프로 재개
+            setTimeout(() => {
+                hideBanner();
+                if (gameState.current === STATE.GOAL_CELEBRATION) {
+                    resetPositionsForKickoff(scoringTeam === 'BLUE' ? 'RED' : 'BLUE');
+                    gameState.current = STATE.PLAYING;
+                    sound.playWhistle(false);
+                }
+            }, 2200);
+        }
+
+        // 한 세트(2분) 종료 처리
+        function finishCurrentSet() {
+            // 동점일 경우 골든골(서든데스) 돌입
+            if (gameState.blueScore === gameState.redScore) {
+                gameState.isSuddenDeath = true;
+                sound.playWhistle(false);
+                showBanner('SUDDEN DEATH!', '동점입니다! 먼저 골을 넣는 팀이 세트 승리!', false);
+                updateHUD();
+                setTimeout(() => hideBanner(), 2500);
+                return;
+            }
+
+            sound.playWhistle(true);
+            gameState.isSuddenDeath = false;
+
+            const blueWonSet = gameState.blueScore > gameState.redScore;
+            if (blueWonSet) {
+                gameState.blueSets++;
+            } else {
+                gameState.redSets++;
+            }
+            updateHUD();
+
+            // 5판 3승제 최종 승자 확인 (3세트 선승)
+            if (gameState.blueSets >= SETS_TO_WIN) {
+                gameState.current = STATE.STAGE_CLEAR;
+                showModal(
+                    `STAGE ${gameState.stage} CLEAR! 🏆`,
+                    `스테이지 ${gameState.stage} 우승!`,
+                    `세트 스코어 ${gameState.blueSets} : ${gameState.redSets}로 완벽하게 승리했습니다!<br>다음 스테이지에서는 더욱 강력한 AI 로봇 팀이 기다립니다.`,
+                    `🔥 스테이지 ${gameState.stage + 1} 도전하기`,
+                    true
+                );
+            } else if (gameState.redSets >= SETS_TO_WIN) {
+                gameState.current = STATE.GAME_OVER;
+                showModal(
+                    `MATCH DEFEAT`,
+                    `아쉬운 패배입니다`,
+                    `세트 스코어 ${gameState.blueSets} : ${gameState.redSets}로 레드 팀이 승리했습니다.<br>전술을 가다듬어 다시 도전해보세요!`,
+                    `🔄 스테이지 ${gameState.stage} 재도전`,
+                    true
+                );
+            } else {
+                // 다음 세트로 진행
+                gameState.current = STATE.SET_OVER;
+                showModal(
+                    `SET ${gameState.setNumber} 종료`,
+                    blueWonSet ? `🎉 ${gameState.setNumber}세트 승리!` : `😤 ${gameState.setNumber}세트 패배`,
+                    `5판 3승제 경기 중입니다. 다음 세트를 준비하세요!`,
+                    `⚽ ${gameState.setNumber + 1}세트 시작하기`,
+                    true
+                );
+            }
+        }
+
+        // --- 10. 물리 연산 & 플레이어 조작 & AI 전술 업데이트 ---
+        function getActiveInputVector() {
+            let ix = 0;
+            let iz = 0;
+            if (keys.ArrowLeft) ix -= 1;
+            if (keys.ArrowRight) ix += 1;
+            if (keys.ArrowUp) iz -= 1;
+            if (keys.ArrowDown) iz += 1;
+            const vec = new THREE.Vector3(ix, 0, iz);
+            if (vec.lengthSq() > 0) vec.normalize();
+            return vec;
+        }
+
+        // 스페이스바 슛 실행
+        function performKick(robot, powerRatio = 1.0, isPlayer = false) {
+            robot.kickAnimTimer = 0.25;
+            const distToBall = robot.pos.distanceTo(ball.pos);
+
+            // 공이 로봇 발 근처 사거리(4.2m) 이내에 있을 때 슛 성공
+            if (distToBall <= 4.3 && !ball.heldBy) {
+                sound.playKick(powerRatio);
+                ball.lastTouchTeam = robot.team;
+
+                // 슛 방향 결정: 플레이어는 이동 방향 우선, 입력 없으면 상대 골대 방향 조준
+                let shootDir = new THREE.Vector3(Math.sin(robot.rotationY), 0, Math.cos(robot.rotationY));
+                if (isPlayer) {
+                    const inputDir = getActiveInputVector();
+                    if (inputDir.lengthSq() > 0.01) {
+                        shootDir.copy(inputDir);
+                    } else {
+                        // 오른쪽 골대 중심을 향해 스마트 조준
+                        shootDir.set(FIELD_WIDTH / 2 - ball.pos.x, 0, (Math.random() - 0.5) * 4 - ball.pos.z).normalize();
+                    }
+                } else {
+                    // AI 슛 방향 (왼쪽 골대 조준, 스테이지가 높을수록 코너 구석으로 정교하게 슛)
+                    const cornerOffset = (Math.random() > 0.5 ? 1 : -1) * (GOAL_WIDTH * 0.34);
+                    shootDir.set(-FIELD_WIDTH / 2 - ball.pos.x, 0, cornerOffset - ball.pos.z).normalize();
+                }
+
+                robot.rotationY = Math.atan2(shootDir.x, shootDir.z);
+
+                const basePower = isPlayer ? (28 + powerRatio * 22) : (26 + gameState.stage * 2.5);
+                const loft = isPlayer ? (3.5 + powerRatio * 6.5) : (3.0 + Math.random() * 4.5);
+
+                ball.vel.set(
+                    shootDir.x * basePower,
+                    loft,
+                    shootDir.z * basePower
+                );
+            }
+        }
+
+        function updateRobots(dt) {
+            const stageBoost = 1 + (gameState.stage - 1) * 0.14; // 스테이지당 14% AI 능력치 상승
+            const playerSpeed = 21.5;
+            const aiBaseSpeed = Math.min(24.5, 14.5 * stageBoost);
+
+            // 플레이어 로봇 자동 선택
+            if (gameState.current === STATE.PLAYING) {
+                autoSelectClosestBlueRobot();
+            }
+
+            robots.forEach(robot => {
+                // 드로인 대기 중일 때는 공을 들고 있는 로봇 고정
+                if (gameState.current === STATE.OUT_OF_BOUNDS && ball.heldBy === robot) {
+                    robot.vel.set(0, 0, 0);
+                    robot.updateAnimation(dt);
+                    return;
+                }
+
+                let targetVel = new THREE.Vector3(0, 0, 0);
+
+                // 1) 플레이어가 직접 조종하는 블루 로봇
+                if (robot === controlledRobot && gameState.current === STATE.PLAYING) {
+                    const inputDir = getActiveInputVector();
+                    if (inputDir.lengthSq() > 0) {
+                        targetVel.copy(inputDir).multiplyScalar(playerSpeed);
+                        robot.rotationY = Math.atan2(inputDir.x, inputDir.z);
+                    }
+                }
+                // 2) AI 제어 로봇 (블루 팀원 + 레드 상대팀)
+                else {
+                    const isBlue = robot.team === 'BLUE';
+                    const ownGoalX = isBlue ? -FIELD_WIDTH / 2 : FIELD_WIDTH / 2;
+                    const oppGoalX = isBlue ? FIELD_WIDTH / 2 : -FIELD_WIDTH / 2;
+                    const speed = isBlue ? 17.5 : aiBaseSpeed;
+
+                    let targetPos = robot.homePos.clone();
+
+                    if (robot.role === 'GK') {
+                        // 골키퍼: 골라인 앞에서 공의 Z 좌표를 따라 움직이며 선방
+                        targetPos.x = ownGoalX + (isBlue ? 2.5 : -2.5);
+                        targetPos.z = THREE.MathUtils.clamp(ball.pos.z, -GOAL_WIDTH / 2 + 1, GOAL_WIDTH / 2 - 1);
+                    } else if (robot.role === 'DEF') {
+                        // 수비수: 공이 자기 진영으로 넘어오면 적극 압박, 아니면 수비 라인 유지
+                        const ballInOwnHalf = isBlue ? (ball.pos.x < 5) : (ball.pos.x > -5);
+                        if (ballInOwnHalf) {
+                            targetPos.copy(ball.pos);
+                        } else {
+                            targetPos.x = ownGoalX * 0.5;
+                            targetPos.z = ball.pos.z * 0.45;
+                        }
+                    } else {
+                        // 공격수: 공을 추적하여 드리블 및 슛 시도
+                        // 가장 가까운 동료가 공에 더 가까우면 패스 공간을 찾아 침투
+                        const distToBall = robot.pos.distanceTo(ball.pos);
+                        const teammateCloser = robots.some(other =>
+                            other !== robot &&
+                            other.team === robot.team &&
+                            other.role !== 'GK' &&
+                            other.pos.distanceTo(ball.pos) < distToBall * 0.85
+                        );
+
+                        if (!teammateCloser || distToBall < 14) {
+                            // 공 뒤쪽으로 돌아 들어가 상대 골대 방향으로 밀어넣도록 위치 선정
+                            const toOppGoal = new THREE.Vector3(oppGoalX - ball.pos.x, 0, -ball.pos.z).normalize();
+                            targetPos.copy(ball.pos).sub(toOppGoal.multiplyScalar(1.3));
+                        } else {
+                            targetPos.x = THREE.MathUtils.clamp(ball.pos.x + (isBlue ? 12 : -12), -38, 38);
+                            targetPos.z = robot.homePos.z * 0.85;
+                        }
+                    }
+
+                    const diff = targetPos.sub(robot.pos);
+                    diff.y = 0;
+                    if (diff.length() > 0.6) {
+                        diff.normalize();
+                        targetVel.copy(diff).multiplyScalar(speed);
+                        robot.rotationY = Math.atan2(diff.x, diff.z);
+                    }
+
+                    // AI 슛/클리어링 판단 (레드 팀 및 블루 팀 AI 동료)
+                    if (gameState.current === STATE.PLAYING && robot.pos.distanceTo(ball.pos) < 3.4) {
+                        if (!isBlue) {
+                            // 레드 AI가 상대 진영에 있거나 골키퍼일 때 슛/클리어링
+                            const canShoot = (ball.pos.x < 15 || robot.role === 'GK');
+                            if (canShoot && Math.random() < 0.08 * stageBoost) {
+                                performKick(robot, 0.85, false);
+                            }
+                        } else if (robot.role === 'GK' && ball.pos.x < -34) {
+                            // 블루 골키퍼 자동 클리어링
+                            performKick(robot, 0.9, false);
+                        }
+                    }
+                }
+
+                // 부드러운 가속도 적용
+                robot.vel.lerp(targetVel, Math.min(1, dt * 11));
+                robot.pos.addScaledVector(robot.vel, dt);
+
+                // 경기장 외곽 이탈 방지 (드로인 상태 제외)
+                robot.pos.x = THREE.MathUtils.clamp(robot.pos.x, -FIELD_WIDTH / 2 - 2, FIELD_WIDTH / 2 + 2);
+                robot.pos.z = THREE.MathUtils.clamp(robot.pos.z, -FIELD_DEPTH / 2 - 2, FIELD_DEPTH / 2 + 2);
+
+                // 로봇 간 충돌 밀어내기
+                robots.forEach(other => {
+                    if (other === robot) return;
+                    const delta = new THREE.Vector3().subVectors(robot.pos, other.pos);
+                    delta.y = 0;
+                    const dist = delta.length();
+                    const minDist = robot.radius + other.radius;
+                    if (dist > 0 && dist < minDist) {
+                        delta.normalize().multiplyScalar((minDist - dist) * 0.5);
+                        robot.pos.add(delta);
+                        other.pos.sub(delta);
+                    }
+                });
+
+                // 로봇과 축구공의 물리 드리블 충돌
+                if (!ball.heldBy && ball.pos.y < 3.6) {
+                    const toBall = new THREE.Vector3().subVectors(ball.pos, robot.pos);
+                    toBall.y = 0;
+                    const dist = toBall.length();
+                    const hitDist = robot.radius + BALL_RADIUS;
+
+                    if (dist > 0 && dist < hitDist) {
+                        toBall.normalize();
+                        const overlap = hitDist - dist;
+                        ball.pos.addScaledVector(toBall, overlap + 0.15);
+
+                        // 로봇 이동 속도에 비례해 공을 앞으로 드리블
+                        const dribblePush = Math.max(8, robot.vel.length() * 1.28);
+                        ball.vel.x = toBall.x * dribblePush;
+                        ball.vel.z = toBall.z * dribblePush;
+                        if (ball.pos.y <= BALL_RADIUS + 0.05) {
+                            ball.vel.y = 1.2;
+                        }
+                        ball.lastTouchTeam = robot.team;
+                    }
+                }
+
+                robot.updateAnimation(dt);
+            });
+        }
+
+        function updateBallPhysics(dt) {
+            // 드로인 대기 중이면 공을 투척자 머리 위에 고정
+            if (ball.heldBy) {
+                ball.pos.set(ball.heldBy.pos.x, 4.9, ball.heldBy.pos.z);
+                ball.mesh.position.copy(ball.pos);
+                ball.shadowRing.position.set(ball.pos.x, 0.04, ball.pos.z);
+                return;
+            }
+
+            // 중력 가속도 적용
+            const gravity = -34.0;
+            ball.vel.y += gravity * dt;
+
+            // 위치 적분
+            ball.pos.addScaledVector(ball.vel, dt);
+
+            // 잔디 바닥 바운스 및 구름 마찰력
+            if (ball.pos.y <= BALL_RADIUS) {
+                ball.pos.y = BALL_RADIUS;
+                if (ball.vel.y < -2.2) {
+                    ball.vel.y = -ball.vel.y * 0.58; // 탄성 반사
+                } else {
+                    ball.vel.y = 0;
+                }
+                // 잔디 구름 저항
+                const friction = Math.pow(0.28, dt);
+                ball.vel.x *= friction;
+                ball.vel.z *= friction;
+            } else {
+                // 공기 저항
+                const airDrag = Math.pow(0.85, dt);
+                ball.vel.x *= airDrag;
+                ball.vel.z *= airDrag;
+            }
+
+            // 공 회전 애니메이션 (구르는 방향과 속도에 비례)
+            const horizSpeed = Math.hypot(ball.vel.x, ball.vel.z);
+            if (horizSpeed > 0.1) {
+                const rotAxis = new THREE.Vector3(ball.vel.z, 0, -ball.vel.x).normalize();
+                ball.mesh.rotateOnWorldAxis(rotAxis, (horizSpeed * dt) / BALL_RADIUS);
+            }
+
+            // 골대 포스트 & 크로스바 충돌 반사
+            const halfW = FIELD_WIDTH / 2;
+            const halfGW = GOAL_WIDTH / 2;
+            [-halfW, halfW].forEach(gx => {
+                [-halfGW, halfGW].forEach(gz => {
+                    if (ball.pos.y < GOAL_HEIGHT) {
+                        const dx = ball.pos.x - gx;
+                        const dz = ball.pos.z - gz;
+                        const d = Math.hypot(dx, dz);
+                        if (d < BALL_RADIUS + 0.35 && d > 0) {
+                            const nx = dx / d;
+                            const nz = dz / d;
+                            ball.pos.x = gx + nx * (BALL_RADIUS + 0.4);
+                            ball.pos.z = gz + nz * (BALL_RADIUS + 0.4);
+                            const dot = ball.vel.x * nx + ball.vel.z * nz;
+                            ball.vel.x -= 1.7 * dot * nx;
+                            ball.vel.z -= 1.7 * dot * nz;
+                            sound.playPostHit();
+                        }
+                    }
+                });
+            });
+
+            ball.mesh.position.copy(ball.pos);
+            ball.shadowRing.position.set(ball.pos.x, 0.04, ball.pos.z);
+
+            // 득점 및 아웃 라인 체크
+            checkGoalScored();
+            handleBallOutOfBounds();
+        }
+
+        // --- 11. 다이나믹 카메라 추적 및 골망 애니메이션 ---
+        const camTarget = new THREE.Vector3(0, 0, 0);
+        const camDesiredPos = new THREE.Vector3(0, 56, 68);
+
+        function updateCamera(dt) {
+            if (gameState.cameraMode === 0) {
+                // 다이나믹 TV 중계 시점 (공을 부드럽게 따라감)
+                const focusX = THREE.MathUtils.clamp(ball.pos.x * 0.55, -24, 24);
+                const focusZ = THREE.MathUtils.clamp(ball.pos.z * 0.45, -14, 14);
+                camTarget.lerp(new THREE.Vector3(focusX, 1.5, focusZ), dt * 4.5);
+                camDesiredPos.set(focusX * 0.85, 48, 60 + focusZ * 0.45);
+            } else if (gameState.cameraMode === 1 && controlledRobot) {
+                // 액션 3인칭 추적 시점
+                const focusX = (controlledRobot.pos.x + ball.pos.x) * 0.5;
+                const focusZ = (controlledRobot.pos.z + ball.pos.z) * 0.5;
+                camTarget.lerp(new THREE.Vector3(focusX, 2, focusZ), dt * 6);
+                camDesiredPos.set(controlledRobot.pos.x - 24, 24, controlledRobot.pos.z + 28);
+            } else {
+                // 전술 탑다운 시점
+                camTarget.lerp(new THREE.Vector3(0, 0, 0), dt * 5);
+                camDesiredPos.set(0, 82, 16);
+            }
+
+            camera.position.lerp(camDesiredPos, dt * 4);
+            camera.lookAt(camTarget);
+
+            // 골망 흔들림 업데이트
+            goalNets.forEach(net => {
+                if (net.shake > 0) {
+                    net.shake = Math.max(0, net.shake - dt * 1.4);
+                    net.mesh.position.x = net.baseX + Math.sin(performance.now() * 0.04) * net.shake * 0.8;
+                } else {
+                    net.mesh.position.x = net.baseX;
+                }
+            });
+        }
+
+        // --- 12. UI / HUD 업데이트 및 모달 제어 ---
+        const elBlueScore = document.getElementById('blue-score');
+        const elRedScore = document.getElementById('red-score');
+        const elBlueSets = document.getElementById('blue-sets');
+        const elRedSets = document.getElementById('red-sets');
+        const elTimer = document.getElementById('timer-display');
+        const elStageBadge = document.getElementById('stage-badge');
+        const elSetBadge = document.getElementById('set-badge');
+        const elAiTeamName = document.getElementById('ai-team-name');
+        const elMatchStatusSub = document.getElementById('match-status-sub');
+
+        function updateHUD() {
+            elBlueScore.textContent = gameState.blueScore;
+            elRedScore.textContent = gameState.redScore;
+            elStageBadge.textContent = `STAGE ${gameState.stage}`;
+            elSetBadge.textContent = `${gameState.setNumber}세트 / 5판3승`;
+            elAiTeamName.textContent = `RED (AI Lv.${gameState.stage})`;
+
+            // 세트 승리 아이콘 갱신 (3개 중 승리 수만큼 점등)
+            Array.from(elBlueSets.children).forEach((dot, i) => {
+                dot.className = i < gameState.blueSets
+                    ? 'w-2.5 h-2.5 rounded-full bg-blue-400 shadow shadow-blue-400 border border-white'
+                    : 'w-2.5 h-2.5 rounded-full bg-slate-700 border border-slate-500';
+            });
+            Array.from(elRedSets.children).forEach((dot, i) => {
+                dot.className = i < gameState.redSets
+                    ? 'w-2.5 h-2.5 rounded-full bg-red-400 shadow shadow-red-400 border border-white'
+                    : 'w-2.5 h-2.5 rounded-full bg-slate-700 border border-slate-500';
+            });
+
+            // 타이머 표시 (MM:SS)
+            if (gameState.isSuddenDeath) {
+                elTimer.textContent = 'GOLDEN';
+                elTimer.classList.add('text-amber-400');
+                elMatchStatusSub.textContent = '🔥 연장 골든골 진행중';
+            } else {
+                const sec = Math.max(0, Math.ceil(gameState.timeRemaining));
+                const m = String(Math.floor(sec / 60)).padStart(2, '0');
+                const s = String(sec % 60).padStart(2, '0');
+                elTimer.textContent = `${m}:${s}`;
+                elTimer.classList.toggle('text-red-400', sec <= 15);
+                elTimer.classList.toggle('text-white', sec > 15);
+                elMatchStatusSub.textContent = gameState.current === STATE.OUT_OF_BOUNDS ? '⚠️ 아웃! ENTER로 투입' : '경기 진행중 (2분)';
+            }
+        }
+
+        function showBanner(title, desc, showEnterHint) {
+            const banner = document.getElementById('event-banner');
+            const card = document.getElementById('event-card');
+            document.getElementById('event-title').textContent = title;
+            document.getElementById('event-desc').textContent = desc;
+            const hint = document.getElementById('event-action-hint');
+            hint.classList.toggle('hidden', !showEnterHint);
+
+            card.classList.remove('animate-pop');
+            void card.offsetWidth; // 리플로우 트리거
+            card.classList.add('animate-pop');
+            banner.classList.remove('hidden');
+        }
+
+        function hideBanner() {
+            document.getElementById('event-banner').classList.add('hidden');
+        }
+
+        function showModal(badge, title, subtitle, btnText, showSummary) {
+            document.getElementById('modal-badge').textContent = badge;
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-subtitle').innerHTML = subtitle;
+            document.getElementById('modal-action-btn').textContent = btnText;
+
+            const rulesBox = document.getElementById('modal-rules-box');
+            const summaryBox = document.getElementById('modal-score-summary');
+
+            if (showSummary) {
+                rulesBox.classList.add('hidden');
+                summaryBox.classList.remove('hidden');
+                document.getElementById('summary-stage-info').textContent = `STAGE ${gameState.stage} · ${gameState.setNumber}세트 결과`;
+                document.getElementById('summary-blue-score').textContent = gameState.blueScore;
+                document.getElementById('summary-red-score').textContent = gameState.redScore;
+                document.getElementById('summary-sets-text').textContent = `현재 세트 스코어 (5판 3승제): 블루 ${gameState.blueSets}승 vs 레드 ${gameState.redSets}승`;
+            } else {
+                rulesBox.classList.remove('hidden');
+                summaryBox.classList.add('hidden');
+            }
+
+            document.getElementById('modal-overlay').classList.remove('hidden');
+        }
+
+        function hideModal() {
+            document.getElementById('modal-overlay').classList.add('hidden');
+        }
+
+        // 모달 메인 액션 버튼 클릭 처리
+        document.getElementById('modal-action-btn').addEventListener('click', () => {
+            sound.init();
+            hideModal();
+
+            if (gameState.current === STATE.MENU) {
+                startStage(1);
+            } else if (gameState.current === STATE.SET_OVER) {
+                gameState.setNumber++;
+                startNewSet();
+            } else if (gameState.current === STATE.STAGE_CLEAR) {
+                startStage(gameState.stage + 1);
+            } else if (gameState.current === STATE.GAME_OVER) {
+                startStage(gameState.stage);
+            } else if (gameState.current === STATE.PAUSED) {
+                gameState.current = gameState.prevBeforePause;
+            }
+        });
+
+        function startStage(stageNum) {
+            gameState.stage = stageNum;
+            gameState.setNumber = 1;
+            gameState.blueSets = 0;
+            gameState.redSets = 0;
+            startNewSet();
+        }
+
+        function startNewSet() {
+            gameState.blueScore = 0;
+            gameState.redScore = 0;
+            gameState.timeRemaining = SET_DURATION;
+            gameState.isSuddenDeath = false;
+            gameState.outInfo = null;
+            hideBanner();
+            initTeams();
+            resetPositionsForKickoff('BLUE');
+            updateHUD();
+            gameState.current = STATE.PLAYING;
+            sound.playWhistle(false);
+        }
+
+        // --- 13. 키보드 및 화면 가상 버튼 이벤트 바인딩 ---
+        function startShootCharge() {
+            if (gameState.current !== STATE.PLAYING) return;
+            if (!gameState.isChargingShoot) {
+                gameState.isChargingShoot = true;
+                gameState.shootCharge = 0.25;
+                document.getElementById('power-gauge-container').classList.remove('hidden');
+            }
+        }
+
+        function releaseShootCharge() {
+            if (!gameState.isChargingShoot) return;
+            gameState.isChargingShoot = false;
+            document.getElementById('power-gauge-container').classList.add('hidden');
+            if (controlledRobot && gameState.current === STATE.PLAYING) {
+                performKick(controlledRobot, gameState.shootCharge, true);
+            }
+            gameState.shootCharge = 0;
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+                e.preventDefault();
+            }
+
+            if (e.code === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+                keys.ArrowUp = true;
+                document.getElementById('vbtn-up').classList.add('pressed');
+            }
+            if (e.code === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+                keys.ArrowDown = true;
+                document.getElementById('vbtn-down').classList.add('pressed');
+            }
+            if (e.code === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+                keys.ArrowLeft = true;
+                document.getElementById('vbtn-left').classList.add('pressed');
+            }
+            if (e.code === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+                keys.ArrowRight = true;
+                document.getElementById('vbtn-right').classList.add('pressed');
+            }
+
+            // 스페이스바: 슛 / 골인 시도
+            if (e.code === 'Space') {
+                document.getElementById('vbtn-space').classList.add('pressed');
+                startShootCharge();
+            }
+
+            // 엔터키: 공이 나갔을 때 경기장 안으로 던지기 (또는 모달 시작)
+            if (e.code === 'Enter') {
+                document.getElementById('vbtn-enter').classList.add('pressed');
+                if (gameState.current === STATE.OUT_OF_BOUNDS) {
+                    executeThrowIn();
+                } else if (!document.getElementById('modal-overlay').classList.contains('hidden')) {
+                    document.getElementById('modal-action-btn').click();
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+                keys.ArrowUp = false;
+                document.getElementById('vbtn-up').classList.remove('pressed');
+            }
+            if (e.code === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+                keys.ArrowDown = false;
+                document.getElementById('vbtn-down').classList.remove('pressed');
+            }
+            if (e.code === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+                keys.ArrowLeft = false;
+                document.getElementById('vbtn-left').classList.remove('pressed');
+            }
+            if (e.code === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+                keys.ArrowRight = false;
+                document.getElementById('vbtn-right').classList.remove('pressed');
+            }
+            if (e.code === 'Space') {
+                document.getElementById('vbtn-space').classList.remove('pressed');
+                releaseShootCharge();
+            }
+            if (e.code === 'Enter') {
+                document.getElementById('vbtn-enter').classList.remove('pressed');
+            }
+        });
+
+        // 터치 & 마우스 가상 버튼 연결
+        function bindHoldButton(btnId, onDown, onUp) {
+            const btn = document.getElementById(btnId);
+            const start = (e) => { e.preventDefault(); btn.classList.add('pressed'); onDown(); };
+            const end = (e) => { e.preventDefault(); btn.classList.remove('pressed'); onUp(); };
+            btn.addEventListener('mousedown', start);
+            btn.addEventListener('mouseup', end);
+            btn.addEventListener('mouseleave', end);
+            btn.addEventListener('touchstart', start, { passive: false });
+            btn.addEventListener('touchend', end, { passive: false });
+        }
+
+        bindHoldButton('vbtn-up', () => keys.ArrowUp = true, () => keys.ArrowUp = false);
+        bindHoldButton('vbtn-down', () => keys.ArrowDown = true, () => keys.ArrowDown = false);
+        bindHoldButton('vbtn-left', () => keys.ArrowLeft = true, () => keys.ArrowLeft = false);
+        bindHoldButton('vbtn-right', () => keys.ArrowRight = true, () => keys.ArrowRight = false);
+        bindHoldButton('vbtn-space', startShootCharge, releaseShootCharge);
+        bindHoldButton('vbtn-enter', () => {
+            if (gameState.current === STATE.OUT_OF_BOUNDS) executeThrowIn();
+        }, () => {});
+
+        // 상단 유틸리티 버튼
+        document.getElementById('btn-camera').addEventListener('click', () => {
+            gameState.cameraMode = (gameState.cameraMode + 1) % 3;
+        });
+
+        document.getElementById('btn-sound').addEventListener('click', (e) => {
+            const on = sound.toggle();
+            e.currentTarget.textContent = on ? '🔊' : '🔇';
+        });
+
+        document.getElementById('btn-pause').addEventListener('click', () => {
+            if (gameState.current === STATE.PLAYING || gameState.current === STATE.OUT_OF_BOUNDS) {
+                gameState.prevBeforePause = gameState.current;
+                gameState.current = STATE.PAUSED;
+                showModal(
+                    'GAME PAUSED',
+                    '경기 일시정지',
+                    `현재 스테이지 ${gameState.stage} · ${gameState.setNumber}세트 진행 중입니다.`,
+                    '▶️ 경기 계속하기',
+                    false
+                );
+            }
+        });
+
+        // 창 크기 변경 반응형 처리
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // --- 14. 메인 애니메이션 & 게임 루프 ---
+        let lastTime = performance.now();
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+
+            if (gameState.current === STATE.PLAYING) {
+                // 2분 타이머 카운트다운
+                if (!gameState.isSuddenDeath) {
+                    gameState.timeRemaining -= dt;
+                    if (gameState.timeRemaining <= 0) {
+                        gameState.timeRemaining = 0;
+                        updateHUD();
+                        finishCurrentSet();
+                    }
+                }
+
+                // 슛 게이지 충전 업데이트
+                if (gameState.isChargingShoot) {
+                    gameState.shootCharge = Math.min(1.0, gameState.shootCharge + dt * 1.45);
+                    document.getElementById('power-gauge-fill').style.width = `${gameState.shootCharge * 100}%`;
+                }
+
+                updateRobots(dt);
+                updateBallPhysics(dt);
+                updateHUD();
+            }
+            else if (gameState.current === STATE.OUT_OF_BOUNDS) {
+                updateRobots(dt);
+                updateBallPhysics(dt);
+                // AI 드로인 차례일 경우 자동 투척 카운트다운
+                if (gameState.outInfo && gameState.outInfo.team === 'RED') {
+                    gameState.aiThrowTimer -= dt;
+                    if (gameState.aiThrowTimer <= 0) {
+                        executeThrowIn();
+                    }
+                }
+            }
+            else if (gameState.current === STATE.GOAL_CELEBRATION) {
+                updateBallPhysics(dt);
+            }
+
+            updateCamera(dt);
+            renderer.render(scene, camera);
+        }
+
+        // 초기 경기장 배치 후 렌더링 루프 시작
+        window.onload = function () {
+            initTeams();
+            updateHUD();
+            lastTime = performance.now();
+            animate(lastTime);
+        };
+    </script>
+</body>
+</html>
